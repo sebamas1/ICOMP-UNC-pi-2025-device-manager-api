@@ -124,6 +124,9 @@ jobs:
 
       - name: Verificar variables necesarias
         run: |
+          # Recorta espacios/CRLF accidentales al cargar las variables en la UI de GitHub
+          # (un \r\n de más rompe la resolución de DNS más adelante, sin error claro).
+          echo "BACKEND_URL=$(printf '%s' "$BACKEND_URL" | tr -d '\r\n' | xargs)" >> "$GITHUB_ENV"
           test -n "$BACKEND_URL" || { echo "Variable EKS_ENDPOINT no definida"; exit 1; }
           test -n "${{ vars.RASPI_SSH_USER }}" || { echo "Variable RASPI_SSH_USER no definida"; exit 1; }
           test -n "${{ vars.RASPI_SSH_HOST }}" || { echo "Variable RASPI_SSH_HOST no definida"; exit 1; }
