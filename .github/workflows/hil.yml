@@ -137,6 +137,10 @@ jobs:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
+          # El nodo efímero que crea esta action tarda unos segundos en propagarse por la
+          # tailnet; sin esto, el ssh-keyscan del step siguiente puede correr antes de que la
+          # Raspi sea alcanzable y fallar con "Host key verification failed" más adelante.
+          ping: ${{ vars.RASPI_SSH_HOST }}
 
       - name: Preparar clave SSH
         run: |
