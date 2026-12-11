@@ -189,6 +189,22 @@ public class DeviceRepositoryTests
     }
 
     [Fact]
+    public void UpdateSensor_ThrottlesHistorySampling_ForRapidReports()
+    {
+        var repo = new DeviceRepository();
+        var sensor = new Sensor(703, "FastReporter", "T", 1.0, 1);
+        repo.AddSensor(sensor);
+
+        repo.UpdateSensor(new Sensor(703, "FastReporter", "T", 10.0, 1));
+        repo.UpdateSensor(new Sensor(703, "FastReporter", "T", 20.0, 1));
+        repo.UpdateSensor(new Sensor(703, "FastReporter", "T", 30.0, 1));
+
+        var history = repo.GetSensorHistory(703, 10).ToList();
+        Assert.Single(history);
+        Assert.Equal(10.0, history[0].Value);
+    }
+
+    [Fact]
     public void UpdateSensor_SetsDeviceLastSeenAt()
     {
         var repo = new DeviceRepository();
