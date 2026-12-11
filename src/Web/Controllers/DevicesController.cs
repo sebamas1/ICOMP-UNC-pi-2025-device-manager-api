@@ -7,9 +7,11 @@ namespace DeviceAPI.Manager.Web.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public class DevicesController(IDeviceService service) : ControllerBase
+public class DevicesController(IDeviceService service, IFeatureFlagService featureFlags, IConfiguration configuration) : ControllerBase
 {
     private readonly IDeviceService _service = service;
+    private readonly IFeatureFlagService _featureFlags = featureFlags;
+    private readonly IConfiguration _configuration = configuration;
 
     [HttpGet]
     public ActionResult<IEnumerable<DeviceDto>> GetAll()
@@ -40,7 +42,7 @@ public class DevicesController(IDeviceService service) : ControllerBase
     {
         var sensors = _service.GetSensors(deviceId);
         if (sensors is null || !sensors.Any()) return NotFound();
-        return Ok(sensors.Select(s => new SensorDto(s.Id, s.Name, s.Type, s.Value, s.Status)));
+        return Ok(sensors.Select(s => new SensorDto(s.Id, s.Name, s.Type, s.Value, s.Status, IsThresholdAlertActive(s))));
     }
 
     [HttpGet("{deviceId:int}/sensors/{sensorId:int}")]
@@ -48,7 +50,7 @@ public class DevicesController(IDeviceService service) : ControllerBase
     {
         var sensor = _service.GetSensor(deviceId, sensorId);
         if (sensor is null) return NotFound();
-        return Ok(new SensorDto(sensor.Id, sensor.Name, sensor.Type, sensor.Value, sensor.Status));
+        return Ok(new SensorDto(sensor.Id, sensor.Name, sensor.Type, sensor.Value, sensor.Status, IsThresholdAlertActive(sensor)));
     }
 
     [HttpGet("{deviceId:int}/sensors/{sensorId:int}/status")]
@@ -134,4 +136,23 @@ public class DevicesController(IDeviceService service) : ControllerBase
         return Ok(history);
     }
 
+    // Lab 5 (Split, feature flag básico): el umbral decide SI hay algo para alertar (dato real
+    // del sensor); el flag decide si la funcionalidad de mostrar esa alerta está habilitada para
+    // este request. Se evalúa con key aleatoria por request (ver SplitFeatureFlagService) para que
+    // el % de rollout configurado en Split se note en cada refresh, en vez de pegarse siempre al
+    // mismo resultado. Ver docs/split-feature-flags.md.
+    private bool IsThresholdAlertActive(Sensor sensor)
+    {
+        double? max = sensor.Type switch
+        {
+            "Temperature" => _configuration.GetValue<double?>("FeatureFlags:ThresholdAlert:TemperatureMax"),
+            "Humidity" => _configuration.GetValue<double?>("FeatureFlags:ThresholdAlert:HumidityMax"),
+            _ => null
+        };
+
+        if (max is null || sensor.Value <= max) return false;
+
+        var flagName = _configuration["FeatureFlags:ThresholdAlert:FlagName"] ?? "threshold-alert";
+        return _featureFlags.IsEnabled(flagName);
+    }
 }

@@ -3,12 +3,28 @@ using DeviceAPI.Manager.Data.Entities;
 using DeviceAPI.Manager.Web.Controllers;
 using DeviceAPI.Manager.Web.Dtos;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace DeviceAPI.Manager.Web.Tests;
 
 public class DevicesControllerTests
 {
+    private class FakeFeatureFlagService(bool enabled = false) : IFeatureFlagService
+    {
+        public bool IsEnabled(string flagName) => enabled;
+    }
+
+    private static IConfiguration BuildConfiguration() =>
+        new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["FeatureFlags:ThresholdAlert:FlagName"] = "threshold-alert",
+                ["FeatureFlags:ThresholdAlert:TemperatureMax"] = "25",
+                ["FeatureFlags:ThresholdAlert:HumidityMax"] = "40"
+            })
+            .Build();
+
     private class FakeDeviceService : IDeviceService
     {
         public List<Device> Devices { get; } =
@@ -84,9 +100,15 @@ public class DevicesControllerTests
         }
     }
 
-    private static DevicesController CreateController(FakeDeviceService? service = null)
+    private static DevicesController CreateController(
+        FakeDeviceService? service = null,
+        bool featureFlagEnabled = false,
+        IConfiguration? configuration = null)
     {
-        return new DevicesController(service ?? new FakeDeviceService());
+        return new DevicesController(
+            service ?? new FakeDeviceService(),
+            new FakeFeatureFlagService(featureFlagEnabled),
+            configuration ?? BuildConfiguration());
     }
 
     [Fact]
@@ -178,6 +200,62 @@ public class DevicesControllerTests
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         var dto = Assert.IsType<SensorDto>(ok.Value);
         Assert.Equal(1, dto.Id);
+    }
+
+    [Fact]
+    public void GetSensor_ThresholdAlertActive_True_WhenValueAboveThresholdAndFlagEnabled()
+    {
+        var service = new FakeDeviceService();
+        service.Sensors.Add(new Sensor(50, "T-hot", "Temperature", 30, 1));
+        var controller = CreateController(service, featureFlagEnabled: true);
+
+        var result = controller.GetSensor(1, 50);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var dto = Assert.IsType<SensorDto>(ok.Value);
+        Assert.True(dto.ThresholdAlertActive);
+    }
+
+    [Fact]
+    public void GetSensor_ThresholdAlertActive_False_WhenFlagDisabled()
+    {
+        var service = new FakeDeviceService();
+        service.Sensors.Add(new Sensor(50, "T-hot", "Temperature", 30, 1));
+        var controller = CreateController(service, featureFlagEnabled: false);
+
+        var result = controller.GetSensor(1, 50);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var dto = Assert.IsType<SensorDto>(ok.Value);
+        Assert.False(dto.ThresholdAlertActive);
+    }
+
+    [Fact]
+    public void GetSensor_ThresholdAlertActive_False_WhenValueBelowThreshold()
+    {
+        var service = new FakeDeviceService();
+        service.Sensors.Add(new Sensor(51, "T-ok", "Temperature", 20, 1));
+        var controller = CreateController(service, featureFlagEnabled: true);
+
+        var result = controller.GetSensor(1, 51);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var dto = Assert.IsType<SensorDto>(ok.Value);
+        Assert.False(dto.ThresholdAlertActive);
+    }
+
+    [Fact]
+    public void GetSensors_ThresholdAlertActive_False_ForUnrelatedSensorType()
+    {
+        // Las fake de este archivo usan Type "T"/"H" (no "Temperature"/"Humidity"), que no matchea
+        // ninguna regla de umbral configurada: debe quedar siempre en false, flag habilitado o no.
+        var controller = CreateController(featureFlagEnabled: true);
+
+        var result = controller.GetSensors(1);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var dtos = Assert.IsAssignableFrom<IEnumerable<SensorDto>>(ok.Value);
+        Assert.All(dtos, d => Assert.False(d.ThresholdAlertActive));
     }
 
     [Fact]
