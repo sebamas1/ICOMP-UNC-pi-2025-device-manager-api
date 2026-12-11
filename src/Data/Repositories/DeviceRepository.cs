@@ -40,6 +40,12 @@ public class DeviceRepository : IDeviceRepository
     private static readonly object _historyLock = new();
     private const int MaxHistoryPerSensor = 200;
 
+    // El device-agent reporta cada ~2-3s (heartbeat), mucho más seguido de lo que tiene sentido
+    // mostrar como historial: con ese ritmo, la ventana de 200 lecturas cubriría apenas ~7 minutos
+    // y la UI se llena de filas casi idénticas. Muestreamos el historial a este intervalo mínimo;
+    // LastSeenAt se sigue actualizando en cada reporte real, sin este throttle.
+    private static readonly TimeSpan MinHistorySampleInterval = TimeSpan.FromSeconds(10);
+
     public IEnumerable<Device> GetAll() => _devices;
     public Device? GetById(int id) => _devices.FirstOrDefault(d => d.Id == id);
     public IEnumerable<Sensor> GetSensors(int deviceId) => _sensors.Where(s => s.DeviceId == deviceId);
@@ -76,8 +82,12 @@ public class DeviceRepository : IDeviceRepository
                 readings = [];
                 _history[sensor.Id] = readings;
             }
-            readings.Add(new SensorReading(DateTime.UtcNow, sensor.Value, "sensor"));
-            if (readings.Count > MaxHistoryPerSensor) readings.RemoveAt(0);
+            var now = DateTime.UtcNow;
+            if (readings.Count == 0 || now - readings[^1].Timestamp >= MinHistorySampleInterval)
+            {
+                readings.Add(new SensorReading(now, sensor.Value, "sensor"));
+                if (readings.Count > MaxHistoryPerSensor) readings.RemoveAt(0);
+            }
         }
     }
     public void DeleteSensor(Sensor sensor) => _sensors.Remove(sensor);
