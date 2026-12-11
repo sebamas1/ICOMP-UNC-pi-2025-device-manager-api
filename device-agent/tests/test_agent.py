@@ -3,6 +3,7 @@ import threading
 import pytest
 import requests
 
+from agent.climate import FileClimate, Reading, open_climate
 from agent.config import Config
 from agent.core import Agent
 from agent.gpio import FilePins
@@ -27,6 +28,8 @@ class FakePins:
 class FakeBackend:
     def __init__(self):
         self.sensors = {
+            1: {"id": 1, "name": "T1", "type": "Temperature", "value": 22.5, "status": "Active"},
+            2: {"id": 2, "name": "H1", "type": "Humidity", "value": 45.0, "status": "Active"},
             11: {"id": 11, "name": "DOOR1", "type": "Door", "value": 0.0, "status": "Active"},
             12: {"id": 12, "name": "RELAY1", "type": "Relay", "value": 0.0, "status": "Active"},
         }
@@ -54,9 +57,28 @@ class FakeClock:
         return self.now
 
 
+class FakeClimate:
+    def __init__(self, reading: Reading | None = Reading(temperature=21.0, humidity=40.0)):
+        self.reading = reading
+
+    def read(self) -> Reading | None:
+        return self.reading
+
+
 @pytest.fixture
 def cfg():
     return Config.from_env({"BACKEND_URL": "http://backend", "REPORT_INTERVAL": "2", "POLL_INTERVAL": "0.01"})
+
+
+@pytest.fixture
+def cfg_climate():
+    return Config.from_env({
+        "BACKEND_URL": "http://backend",
+        "REPORT_INTERVAL": "2",
+        "POLL_INTERVAL": "0.01",
+        "CLIMATE_ENABLED": "true",
+        "CLIMATE_POLL_INTERVAL": "1",
+    })
 
 
 @pytest.fixture
@@ -131,3 +153,68 @@ def test_file_pins(tmp_path):
 def test_config_requiere_backend_url():
     with pytest.raises(ValueError):
         Config.from_env({})
+
+
+def test_climate_deshabilitado_no_reporta_nada(parts):
+    agent, _, backend, _ = parts
+    agent.step()
+    assert all(p["name"] not in ("T1", "H1") for p in backend.puts)
+
+
+def test_reporta_clima_cuando_esta_habilitado(cfg_climate):
+    pins, backend, clock = FakePins(), FakeBackend(), FakeClock()
+    agent = Agent(cfg_climate, pins, backend, clock=clock, climate=FakeClimate())
+    agent.step()
+    assert [p for p in backend.puts if p["name"] == "T1"][-1]["value"] == 21.0
+    assert [p for p in backend.puts if p["name"] == "H1"][-1]["value"] == 40.0
+
+
+def test_no_reporta_clima_mas_rapido_que_climate_poll_interval(cfg_climate):
+    pins, backend, clock = FakePins(), FakeBackend(), FakeClock()
+    agent = Agent(cfg_climate, pins, backend, clock=clock, climate=FakeClimate())
+    agent.step()
+    assert len([p for p in backend.puts if p["name"] == "T1"]) == 1
+    clock.now = 0.5  # < climate_poll_interval (1s)
+    agent.step()
+    assert len([p for p in backend.puts if p["name"] == "T1"]) == 1
+    clock.now = 1.5
+    agent.step()
+    assert len([p for p in backend.puts if p["name"] == "T1"]) == 2
+
+
+def test_lectura_fallida_del_dht22_no_reporta(cfg_climate):
+    pins, backend, clock = FakePins(), FakeBackend(), FakeClock()
+    agent = Agent(cfg_climate, pins, backend, clock=clock, climate=FakeClimate(reading=None))
+    agent.step()
+    assert all(p["name"] not in ("T1", "H1") for p in backend.puts)
+
+
+def test_sobrevive_a_backend_caido_en_clima(cfg_climate):
+    pins, backend, clock = FakePins(), FakeBackend(), FakeClock()
+    backend.fail = True
+    agent = Agent(cfg_climate, pins, backend, clock=clock, climate=FakeClimate())
+    agent.step()  # no debe levantar excepción
+    assert backend.puts == []
+
+
+def test_file_climate(tmp_path):
+    climate = FileClimate(str(tmp_path))
+    assert climate.read() is None
+    (tmp_path / "temperature").write_text("23.4")
+    (tmp_path / "humidity").write_text("55.1")
+    assert climate.read() == Reading(temperature=23.4, humidity=55.1)
+
+
+def test_open_climate_deshabilitado_devuelve_none():
+    cfg = Config.from_env({"BACKEND_URL": "http://backend"})
+    assert open_climate(cfg) is None
+
+
+def test_open_climate_con_backend_file(tmp_path):
+    cfg = Config.from_env({
+        "BACKEND_URL": "http://backend",
+        "CLIMATE_ENABLED": "true",
+        "GPIO_BACKEND": "file",
+        "FAKE_GPIO_DIR": str(tmp_path),
+    })
+    assert isinstance(open_climate(cfg), FileClimate)
