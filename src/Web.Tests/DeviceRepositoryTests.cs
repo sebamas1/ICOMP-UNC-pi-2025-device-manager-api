@@ -160,5 +160,47 @@ public class DeviceRepositoryTests
 
         Assert.Null(repo.GetSensor(1, 600));
     }
+
+    [Fact]
+    public void GetSensorHistory_ReturnsEmpty_WhenSensorNeverReported()
+    {
+        var repo = new DeviceRepository();
+        var sensor = new Sensor(700, "NeverReported", "T", 1.0, 1);
+        repo.AddSensor(sensor);
+
+        var history = repo.GetSensorHistory(700, 10);
+
+        Assert.Empty(history);
+    }
+
+    [Fact]
+    public void UpdateSensor_AppendsRealReading_ToHistory()
+    {
+        var repo = new DeviceRepository();
+        var sensor = new Sensor(701, "Reported", "T", 1.0, 1);
+        repo.AddSensor(sensor);
+
+        repo.UpdateSensor(new Sensor(701, "Reported", "T", 23.4, 1));
+
+        var history = repo.GetSensorHistory(701, 10).ToList();
+        Assert.Single(history);
+        Assert.Equal(23.4, history[0].Value);
+        Assert.Equal("sensor", history[0].Source);
+    }
+
+    [Fact]
+    public void UpdateSensor_SetsDeviceLastSeenAt()
+    {
+        var repo = new DeviceRepository();
+        var sensor = new Sensor(702, "Heartbeat", "T", 1.0, 1);
+        repo.AddSensor(sensor);
+        var before = DateTime.UtcNow;
+
+        repo.UpdateSensor(new Sensor(702, "Heartbeat", "T", 5.0, 1));
+
+        var device = repo.GetById(1);
+        Assert.NotNull(device!.LastSeenAt);
+        Assert.True(device.LastSeenAt >= before);
+    }
 }
 

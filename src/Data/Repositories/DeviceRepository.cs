@@ -34,6 +34,12 @@ public class DeviceRepository : IDeviceRepository
         new Sensor(10, "CO2", "CO₂", 415.0, 3),
     ];
 
+    // Historial real de lecturas por sensor, poblado a medida que llegan PUTs (típicamente del
+    // device-agent). Vacío hasta que alguien reporte algo: no se inventan datos "simulated".
+    private static readonly Dictionary<int, List<SensorReading>> _history = [];
+    private static readonly object _historyLock = new();
+    private const int MaxHistoryPerSensor = 200;
+
     public IEnumerable<Device> GetAll() => _devices;
     public Device? GetById(int id) => _devices.FirstOrDefault(d => d.Id == id);
     public IEnumerable<Sensor> GetSensors(int deviceId) => _sensors.Where(s => s.DeviceId == deviceId);
@@ -59,6 +65,29 @@ public class DeviceRepository : IDeviceRepository
             existing.Type = sensor.Type;
             existing.Value = sensor.Value;
         }
+
+        var device = GetById(sensor.DeviceId);
+        if (device is not null) device.LastSeenAt = DateTime.UtcNow;
+
+        lock (_historyLock)
+        {
+            if (!_history.TryGetValue(sensor.Id, out var readings))
+            {
+                readings = [];
+                _history[sensor.Id] = readings;
+            }
+            readings.Add(new SensorReading(DateTime.UtcNow, sensor.Value, "sensor"));
+            if (readings.Count > MaxHistoryPerSensor) readings.RemoveAt(0);
+        }
     }
     public void DeleteSensor(Sensor sensor) => _sensors.Remove(sensor);
+
+    public IEnumerable<SensorReading> GetSensorHistory(int sensorId, int limit)
+    {
+        lock (_historyLock)
+        {
+            if (!_history.TryGetValue(sensorId, out var readings)) return [];
+            return readings.AsEnumerable().Reverse().Take(limit).ToList();
+        }
+    }
 }
