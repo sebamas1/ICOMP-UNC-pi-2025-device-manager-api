@@ -14,4 +14,5 @@ public interface IDeviceRepository
     void AddSensor(Sensor sensor);
     void UpdateSensor(Sensor sensor);
     void DeleteSensor(Sensor sensor);
+    IEnumerable<SensorReading> GetSensorHistory(int sensorId, int limit);
 }

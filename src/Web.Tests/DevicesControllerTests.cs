@@ -146,14 +146,54 @@ public class DevicesControllerTests
     }
 
     [Fact]
-    public void GetStatus_ReturnsStatus_WhenDeviceExists()
+    public void GetStatus_ReturnsNotFound_WhenDeviceMissing()
+    {
+        var controller = CreateController();
+
+        var result = controller.GetStatus(999);
+
+        Assert.IsType<NotFoundResult>(result.Result);
+    }
+
+    [Fact]
+    public void GetStatus_ReturnsOffline_WhenNeverReported()
     {
         var controller = CreateController();
 
         var result = controller.GetStatus(1);
 
         var ok = Assert.IsType<OkObjectResult>(result.Result);
-        Assert.Equal("online", ok.Value);
+        var dto = Assert.IsType<DeviceStatusDto>(ok.Value);
+        Assert.False(dto.Online);
+        Assert.Null(dto.LastSeen);
+    }
+
+    [Fact]
+    public void GetStatus_ReturnsOnline_WhenRecentlyReported()
+    {
+        var service = new FakeDeviceService();
+        service.Devices.First(d => d.Id == 1).LastSeenAt = DateTime.UtcNow;
+        var controller = CreateController(service);
+
+        var result = controller.GetStatus(1);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var dto = Assert.IsType<DeviceStatusDto>(ok.Value);
+        Assert.True(dto.Online);
+    }
+
+    [Fact]
+    public void GetStatus_ReturnsOffline_WhenLastReportTooOld()
+    {
+        var service = new FakeDeviceService();
+        service.Devices.First(d => d.Id == 1).LastSeenAt = DateTime.UtcNow.AddSeconds(-30);
+        var controller = CreateController(service);
+
+        var result = controller.GetStatus(1);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        var dto = Assert.IsType<DeviceStatusDto>(ok.Value);
+        Assert.False(dto.Online);
     }
 
     [Fact]

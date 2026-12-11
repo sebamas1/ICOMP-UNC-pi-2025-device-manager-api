@@ -29,12 +29,18 @@ public class DevicesController(IDeviceService service, IFeatureFlagService featu
         return Ok(new DeviceDto(d.Id, d.Name, d.Status, new List<SensorDto>()));
     }
 
+    // Umbral de "online": el device-agent reporta DOOR1 cada report_interval (2s por defecto)
+    // aunque no cambie nada, así que esto funciona como heartbeat. 10s tolera algún hueco de red
+    // sin parpadear a offline, pero detecta en pocos segundos si el agente realmente se cayó.
+    private static readonly TimeSpan OnlineThreshold = TimeSpan.FromSeconds(10);
+
     [HttpGet("{id:int}/status")]
-    public ActionResult<string> GetStatus(int id)
+    public ActionResult<DeviceStatusDto> GetStatus(int id)
     {
         var device = _service.GetById(id);
         if (device is null) return NotFound();
-        return Ok(device.Status); // ej: "Ok", "Offline", etc.
+        var online = device.LastSeenAt is { } lastSeen && DateTime.UtcNow - lastSeen < OnlineThreshold;
+        return Ok(new DeviceStatusDto(online, device.LastSeenAt));
     }
 
     [HttpGet("{deviceId:int}/sensors")]

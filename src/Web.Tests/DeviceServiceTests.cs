@@ -51,6 +51,13 @@ public class DeviceServiceTests
         }
 
         public void DeleteSensor(Sensor sensor) => Sensors.Remove(sensor);
+
+        public List<SensorReading> History { get; } = new()
+        {
+            new SensorReading(DateTime.UtcNow, 42, "sensor")
+        };
+
+        public IEnumerable<SensorReading> GetSensorHistory(int sensorId, int limit) => History.Take(limit);
     }
 
     [Fact]
@@ -188,17 +195,14 @@ public class DeviceServiceTests
     }
 
     [Fact]
-    public void GetSensorHistory_ReturnsAtLeastOneReading()
+    public void GetSensorHistory_DelegatesToRepository()
     {
         var repo = new FakeDeviceRepository();
         var service = new DeviceService(repo);
 
         var history = service.GetSensorHistory(1, 1, 10).ToList();
 
-        Assert.NotEmpty(history);
-        var reading = history.First();
-        Assert.InRange(reading.Value, 0, 100);
-        Assert.False(string.IsNullOrWhiteSpace(reading.Source));
+        Assert.Equal(repo.History, history);
     }
 }
 

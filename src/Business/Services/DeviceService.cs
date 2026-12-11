@@ -1,7 +1,6 @@
 using DeviceAPI.Manager.Business.Interfaces;
 using DeviceAPI.Manager.Data.Entities;
 using DeviceAPI.Manager.Data.Interfaces;
-using System.Security.Cryptography;
 
 namespace DeviceAPI.Manager.Business.Services;
 
@@ -65,16 +64,6 @@ public class DeviceService(IDeviceRepository repo) : IDeviceService
 
     public IEnumerable<SensorReading> GetSensorHistory(int deviceId, int sensorId, int limit = 50)
     {
-        // Simulate historical data for demonstration purposes
-        var readings = new List<SensorReading>();
-        var current = DateTime.UtcNow.AddDays(-1); // Start from 1 day ago
-        
-        // Use cryptographically strong RNG to avoid security hotspot on Random()
-        var value = RandomNumberGenerator.GetInt32(0, 10_000) / 100.0; // 0.00 - 100.00
-        readings.Add(new SensorReading(current, value, "simulated"));
-        current = current.AddHours(1); // Increment by 1 hour
-        
-
-        return readings;
+        return _repo.GetSensorHistory(sensorId, limit);
     }
 }
