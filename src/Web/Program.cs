@@ -3,6 +3,7 @@ using DeviceAPI.Manager.Business.Services;
 using DeviceAPI.Manager.Data.Interfaces;
 using DeviceAPI.Manager.Data.Repositories;
 using DeviceAPI.Manager.Web.Middleware;
+using DeviceAPI.Manager.Web.Services;
 using Prometheus;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -29,7 +30,8 @@ builder.Services.AddCors(options =>
         if (builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Docker"))
         {
             // Dev / Docker: permitir CORS abierto para facilitar el laboratorio
-            policy.AllowAnyHeader()
+            policy.AllowAnyOrigin()
+                  .AllowAnyHeader()
                   .AllowAnyMethod();
             return;
         }
@@ -51,6 +53,11 @@ builder.Services.AddControllers();
 // Register dependencies for IDeviceService and IDeviceRepository
 builder.Services.AddScoped<IDeviceService, DeviceService>();
 builder.Services.AddSingleton<IDeviceRepository, DeviceRepository>();
+
+// Cliente de Split (Lab 5, feature flags): singleton porque el SDK mantiene su propia
+// conexión/sincronización de larga vida. Se degrada a "apagado" sin romper el arranque
+// si falta la API key (ver SplitFeatureFlagService).
+builder.Services.AddSingleton<IFeatureFlagService, SplitFeatureFlagService>();
 
 
 var app = builder.Build();
