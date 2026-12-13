@@ -158,10 +158,13 @@ jobs:
       # no hace falta tocar kubectl a mano. Si el secret todavía no está configurado en este
       # repo, el paso simplemente se saltea (no rompe el deploy).
       - name: Sync Split API key secret
-        if: ${{ secrets.SPLIT_API_KEY != '' }}
         env:
           SPLIT_API_KEY: ${{ secrets.SPLIT_API_KEY }}
         run: |
+          if [ -z "$SPLIT_API_KEY" ]; then
+            echo "SPLIT_API_KEY no configurado todavía; se omite la sincronización del secret."
+            exit 0
+          fi
           kubectl create secret generic split-api-key \
             --from-literal=apiKey="$SPLIT_API_KEY" \
             --namespace default \
