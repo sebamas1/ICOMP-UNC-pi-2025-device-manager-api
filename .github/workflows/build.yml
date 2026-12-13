@@ -153,22 +153,9 @@ jobs:
       - name: Update kubeconfig
         run: aws eks update-kubeconfig --name ${{ steps.env.outputs.cluster }} --region ${{ env.AWS_REGION }}
 
-      # La API key real de Split/Harness FME (Lab 5) vive en este secret de GitHub, nunca en
-      # el repo de infra. Se sincroniza acá en cada deploy -- "apply" es idempotente, así que
-      # no hace falta tocar kubectl a mano. Si el secret todavía no está configurado en este
-      # repo, el paso simplemente se saltea (no rompe el deploy).
-      - name: Sync Split API key secret
-        env:
-          SPLIT_API_KEY: ${{ secrets.SPLIT_API_KEY }}
-        run: |
-          if [ -z "$SPLIT_API_KEY" ]; then
-            echo "SPLIT_API_KEY no configurado todavía; se omite la sincronización del secret."
-            exit 0
-          fi
-          kubectl create secret generic split-api-key \
-            --from-literal=apiKey="$SPLIT_API_KEY" \
-            --namespace default \
-            --dry-run=client -o yaml | kubectl apply -f -
+      # La API key de Split y el webhook de Discord para Alertmanager ya no se sincronizan
+      # acá: External Secrets Operator (módulo "external-secrets" de lab4) los trae solo
+      # desde SSM Parameter Store de forma continua, no solo en cada push.
 
       # Instala el binario de Helm directo desde el script oficial del proyecto
       # (sin depender de ninguna Action de terceros/cloud providers).
